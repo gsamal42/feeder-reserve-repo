@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>Feeder Reserve · Forecast review</title>
+<style>
+:root{color:#172b43;background:#eef3f3;font:16px system-ui,sans-serif;--mint:#cdf2e6;--teal:#00796b;--muted:#496276;--line:#d4e2e2}
+*{box-sizing:border-box}body{margin:0}header{background:#13263b;color:#fff;padding:26px max(4vw,24px);display:flex;justify-content:space-between;align-items:center;gap:16px}
+header strong{font-size:26px;letter-spacing:-.6px}header small{color:#b9d6dc;font-weight:600}main{max-width:1280px;margin:auto;padding:30px 35px 26px}
+h1,h2,p{margin:0}h1{font-size:40px;letter-spacing:-1.4px;line-height:1.1}h2{font-size:20px}p{line-height:1.45}
+.meta{color:var(--muted);margin-top:8px}.controls{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0 14px}
+button,select{font:inherit;font-weight:650;border:1px solid var(--line);border-radius:7px;background:white;color:#182b43;padding:9px 14px;cursor:pointer}
+button[aria-pressed=true]{background:#13263b;color:white;border-color:#13263b}button:focus-visible,select:focus-visible{outline:3px solid #00b59c;outline-offset:2px}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.card{padding:13px 16px;background:white;border:1px solid var(--line);border-radius:10px;min-width:0}.card:first-child{background:#e0f5ef}.card .name{color:var(--muted);font-size:13px;font-weight:650}
+.card strong{display:block;font-size:29px;margin-top:3px;letter-spacing:-.9px}.card small{color:var(--muted);display:block;line-height:1.35}
+.panel{background:white;border:1px solid var(--line);border-radius:12px;margin-top:16px;padding:14px 18px}.panel-top{display:flex;justify-content:space-between;gap:12px;align-items:center}
+canvas{max-width:100%;width:100%;height:250px;display:block}.legend{display:flex;gap:16px;flex-wrap:wrap;color:var(--muted);font-size:13px;margin:10px 0 0}
+.legend i{display:inline-block;width:16px;height:4px;margin:0 6px 3px 0;vertical-align:middle}.chart-caption{color:var(--muted);font-size:12px;margin-top:4px}
+.bottom{display:grid;grid-template-columns:2fr 1fr;gap:12px;margin-top:14px}.bottom h2{font-size:17px;margin:0 0 5px}.bottom p{font-size:13px}.flag{background:#fff1d8}
+footer{font-size:12px;color:var(--muted);margin-top:10px}
+@media(max-width:700px){header{padding:16px}main{padding:20px 15px}h1{font-size:34px}.metrics,.bottom{grid-template-columns:1fr}.panel-top{align-items:flex-start;flex-direction:column}.legend{gap:9px}}
+</style>
+<header><strong>Feeder Reserve</strong><small>11 kV demand planning · Statement 1</small></header>
+<main>
+<section>
+<h1>Review a frozen-month forecast</h1>
+<p class="meta" id="issue"></p>
+<div class="controls" id="months" aria-label="Replay month"></div>
+<div class="metrics" id="metrics" aria-live="polite"></div>
+</section>
+<section class="panel" aria-labelledby="chart-title">
+<div class="panel-top"><h2 id="chart-title">Observed cohort · two-hour totals</h2>
+<label>View <select id="mode"><option value="selected">Selected forecast</option><option value="trained">Trained model comparison</option></select></label></div>
+<div class="legend" id="legend"></div>
+<canvas id="chart" width="1136" height="250" role="img" aria-label="Aggregate forecast compared with observed values"></canvas>
+<p class="chart-caption" id="caption"></p>
+</section>
+<section class="bottom">
+<div class="card"><h2>Planning replay · 18:00–22:00 IST</h2><p id="planning"></p></div>
+<div class="card flag"><h2>Operator review</h2><p>Confirm scope and meter conversion before using a forecast in purchasing. This screen keeps decisions with the planner.</p></div>
+</section>
+<footer>Matched held-out aggregates and recorded-import units. October labels are held by the organisers.</footer>
+</main>
+<script>
+const evidence = /* AGGREGATE_PAYLOAD */{};
+const names = {baseline:"56-day baseline",selected:"Slot trend",actual:"Observed",trained:"Trained residual"};
+const colors = {baseline:"#72849b",selected:"#00796b",actual:"#182b43",trained:"#9a520b"};
+const captions = {baseline:"Weekly slot profile",selected:"Default export policy",trained:"CPU tree model · comparison only"};
+const months = Object.keys(evidence.months);
+const mode = document.getElementById("mode");
+const options = document.getElementById("months");
+const monthLabel = new Intl.DateTimeFormat("en", {month:"long", timeZone:"UTC"});
+const number = new Intl.NumberFormat("en", {maximumFractionDigits:1});
+let month = months.includes(location.hash.slice(1)) ? location.hash.slice(1) : "2026-08";
+if(location.hash === "#trained"){mode.value="trained";}
+for(const key of months){
+  const button = document.createElement("button");
+  button.type = "button";
+  button.dataset.month = key;
+  button.textContent = monthLabel.format(new Date(key+"-01T00:00:00Z"));
+  button.addEventListener("click",()=>{month=key;mode.value="selected";render();});
+  options.append(button);
+}
+function addCard(name, value, sub){
+  const card = document.createElement("div");card.className="card";
+  for(const [tag,text] of [["div",name],["strong",value],["small",sub]]){
+    const child=document.createElement(tag);child.textContent=text;if(tag==="div")child.className="name";card.append(child);
+  }
+  document.getElementById("metrics").append(card);
+}
+function paint(sample, primary){
+  const chart=document.getElementById("chart"), ctx=chart.getContext("2d");
+  const width=chart.width, height=chart.height, x0=65, x1=width-21, y0=17, y1=height-43;
+  ctx.clearRect(0,0,width,height);
+  if(!sample){ctx.fillStyle="#496276";ctx.fillText("No replay day meets coverage threshold",x0,35);return;}
+  const series = {actual:sample.actual,baseline:sample.forecasts.baseline,[primary]:sample.forecasts[primary]};
+  const labels=document.getElementById("legend");
+  for(const name of Object.keys(series)){
+    const label=document.createElement("span");const swatch=document.createElement("i");swatch.style.background=colors[name];
+    label.append(swatch,document.createTextNode(names[name]));labels.append(label);
+  }
+  const values=Object.values(series).flat();
+  const min=Math.floor(Math.min(...values)/500)*500;
+  const max=Math.max(min+500,Math.ceil(Math.max(...values)/500)*500);
+  const xx=i=>x0+(x1-x0)*i/(sample.actual.length-1);
+  const yy=y=>y1-(y1-y0)*(y-min)/(max-min);
+  ctx.font="13px system-ui";ctx.textBaseline="middle";
+  for(let i=0;i<=4;i++){
+    const v=min+(max-min)*i/4,y=yy(v);
+    ctx.strokeStyle="#dce7e8";ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x0,y);ctx.lineTo(x1,y);ctx.stroke();
+    ctx.fillStyle="#496276";ctx.textAlign="right";ctx.fillText(number.format(v),x0-8,y);
+  }
+  for(let i=0;i<12;i+=2){ctx.textAlign="center";ctx.fillText(String(i*2).padStart(2,"0")+":00",xx(i),y1+19);}
+  ctx.fillText("Block start · IST", (x0+x1)/2, y1+37);
+  for(const [name,row] of Object.entries(series)){
+    ctx.beginPath();ctx.lineWidth=3.5;ctx.strokeStyle=colors[name];ctx.setLineDash(name==="baseline"?[7,5]:[]);
+    row.forEach((y,i)=>i===0?ctx.moveTo(xx(i),yy(y)):ctx.lineTo(xx(i),yy(y)));ctx.stroke();
+  }
+  ctx.setLineDash([]);
+}
+function render(){
+  const row=evidence.months[month], hasTrained=Boolean(row.scores.trained);
+  mode.options[1].disabled=!hasTrained;
+  if(mode.value==="trained"&&!hasTrained)mode.value="selected";
+  const key=mode.value;
+  for(const button of options.children)button.setAttribute("aria-pressed",String(button.dataset.month===month));
+  document.getElementById("issue").textContent=month+"-01 at 00:00 IST · "+row.scores.selected.n.toLocaleString("en")+" observed evaluation keys";
+  document.getElementById("metrics").replaceChildren();
+  const wape=(name)=>(row.scores[name].wape*100).toFixed(2)+"%";
+  const delta=((row.scores.baseline.wape-row.scores.selected.wape)*100).toFixed(2);
+  addCard(key==="selected"?"Selected WAPE":"Trained model WAPE",wape(key),key==="selected"?delta+" percentage points lower than baseline":captions.trained);
+  addCard("Original WAPE",wape("baseline"),captions.baseline);
+  addCard(key==="trained"?"Measured fit time":"Matched planning cohort",key==="trained"?evidence.fit_s+" s":row.cohort+" feeders",
+          key==="trained"?"CPU estimator fit · features prepared separately":row.days+" held-out days with at least 98% coverage");
+  document.getElementById("legend").replaceChildren();paint(row.sample,key);
+  document.getElementById("caption").textContent=row.sample?
+    month+"-"+String(row.sample.day).padStart(2,"0")+" · first eligible day · "+(row.sample.coverage*100).toFixed(1)+"% observed coverage · sums in supplied units":
+    "No eligible matched day.";
+  const original=row.peak.baseline.window_mae, selected=row.peak[key].window_mae;
+  document.getElementById("planning").textContent=original===undefined?"No days met the coverage gate.":
+    "Mean absolute evening energy error was "+number.format(original)+" for the baseline and "+number.format(selected)+" for the "+names[key].toLowerCase()+" forecast across "+row.days+" eligible days, in supplied units.";
+}
+mode.addEventListener("change",render);render();
+</script>
+</html>

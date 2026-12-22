@@ -1,0 +1,2 @@
+-r ../forecasting/requirements.txt
+joblib==1.6.0

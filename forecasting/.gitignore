@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+.venv/
+*_S1_predictions.*
+*.npy
+*.npz
+*.parquet
+*.joblib

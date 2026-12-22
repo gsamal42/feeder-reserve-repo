@@ -1,0 +1,15 @@
+/.venv/
+/data/
+/artifacts/
+/train/
+/val/
+/test/
+/reference/
+/samples/
+**/__pycache__/
+*.parquet
+*.csv
+*.npy
+*.npz
+*.joblib
+*_predictions.*
